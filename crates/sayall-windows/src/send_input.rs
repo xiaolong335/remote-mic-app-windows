@@ -650,6 +650,11 @@ pub enum ButtonAction {
     ScrollToTop,
     /// 滚到当前 APP 滚动区域的底部（一次性跳转）。
     ScrollToBottom,
+    /// 主机发起的 ATVV 开麦/关麦切换。
+    ///
+    /// 当前没有语音流时写 `MIC_OPEN`（`0x0C`）；正在录音，或上一笔开麦还在等
+    /// `0x04` 时写 `MIC_CLOSE`（`0x0D`）。遥控器是否接受只看诊断日志 `host_voice`。
+    ToggleVoice,
     /// 更高结构版本的动作：当前版本不执行，但保存时必须原样保留。
     Unsupported(UnsupportedAction),
 }
@@ -682,6 +687,7 @@ impl Serialize for ButtonAction {
             Self::PageDown => "page_down",
             Self::ScrollToTop => "scroll_to_top",
             Self::ScrollToBottom => "scroll_to_bottom",
+            Self::ToggleVoice => "toggle_voice",
             Self::Unsupported(_) => unreachable!("handled above"),
         };
         object.insert("type".to_owned(), Value::String(action_type.to_owned()));
@@ -736,6 +742,7 @@ impl Serialize for ButtonAction {
             | Self::PageDown
             | Self::ScrollToTop
             | Self::ScrollToBottom
+            | Self::ToggleVoice
             | Self::Unsupported(_) => {}
         }
         Value::Object(object).serialize(serializer)
@@ -828,6 +835,7 @@ impl<'de> Deserialize<'de> for ButtonAction {
             "page_down" => Ok(Self::PageDown),
             "scroll_to_top" => Ok(Self::ScrollToTop),
             "scroll_to_bottom" => Ok(Self::ScrollToBottom),
+            "toggle_voice" => Ok(Self::ToggleVoice),
             _ => {
                 return Ok(Self::Unsupported(UnsupportedAction {
                     action_type,
@@ -868,6 +876,7 @@ impl ButtonAction {
             | Self::OpenCommonPhrases
             | Self::ScrollToTop
             | Self::ScrollToBottom
+            | Self::ToggleVoice
             | Self::Unsupported(_) => false,
             // 应用切换器会话内每次触发只前进一项；按住连发即连续 Tab，
             // 与系统 Alt+Tab 的按住循环语义一致（对齐 Mac `appSwitcher`）。
@@ -1084,7 +1093,8 @@ fn action_known_fields(action: &ButtonAction) -> &'static [&'static str] {
         | ButtonAction::PageUp
         | ButtonAction::PageDown
         | ButtonAction::ScrollToTop
-        | ButtonAction::ScrollToBottom => &["type"],
+        | ButtonAction::ScrollToBottom
+        | ButtonAction::ToggleVoice => &["type"],
     }
 }
 
@@ -2640,6 +2650,23 @@ mod tests {
             assert!(MoveDirection::Left.offset(amount).is_err());
         }
         assert_eq!(default_scroll_steps(), 20);
+        let toggle = ButtonAction::ToggleVoice;
+        let toggle_json = serde_json::to_value(&toggle).unwrap();
+        assert_eq!(toggle_json, serde_json::json!({ "type": "toggle_voice" }));
+        assert_eq!(
+            serde_json::from_value::<ButtonAction>(toggle_json).unwrap(),
+            toggle
+        );
+        let mut preserved = ButtonActions::default();
+        preserved.long = ButtonAction::ToggleVoice;
+        let wrapped = serde_json::to_value(&preserved).unwrap();
+        assert_eq!(wrapped["long"]["type"], "toggle_voice");
+        assert_eq!(
+            serde_json::from_value::<ButtonActions>(wrapped)
+                .unwrap()
+                .long,
+            ButtonAction::ToggleVoice
+        );
         for action in [
             ButtonAction::MouseClick {
                 kind: MouseClickKind::DoubleLeft,
@@ -3957,6 +3984,7 @@ mod tests {
         assert!(ButtonAction::PageDown.allows_repeat());
         assert!(!ButtonAction::ScrollToTop.allows_repeat());
         assert!(!ButtonAction::ScrollToBottom.allows_repeat());
+        assert!(!ButtonAction::ToggleVoice.allows_repeat());
         assert!(!ButtonAction::Unsupported(UnsupportedAction {
             action_type: "future_action".to_owned(),
             raw_json: "{\"type\":\"future_action\"}".to_owned(),

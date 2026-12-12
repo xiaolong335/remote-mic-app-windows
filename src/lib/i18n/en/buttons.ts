@@ -316,4 +316,9 @@ export default {
   "上一个按键动作没有完成，请再试一次。": "The last button action did not finish. Try again.",
   "有按键没能送达：当前窗口的应用以管理员身份运行时，Windows 会拦截无线麦发送的按键。请取消它的“以管理员身份运行”后再试。":
     "Some button presses could not be delivered: when the app in the current window runs as administrator, Windows blocks the keys SayAll sends. Turn off \u201cRun as administrator\u201d for that app and try again.",
+  "语音": "Voice",
+  "未在录音时向遥控器发送开麦命令；正在录音时发送关麦命令。":
+    "When not recording, ask the remote to open the microphone; while recording, ask it to close the microphone.",
+  "可绑到电源键的长按，也可以接在打开应用后面一起执行。":
+    "Bind it to a long-press of Power, or run it after opening an app.",
 } as Record<string, string>;

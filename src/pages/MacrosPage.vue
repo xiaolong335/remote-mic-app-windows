@@ -190,6 +190,7 @@ const ACTION_ORDER: MacroAction[] = [
   "open_application",
   "send_shortcut",
   "focus_frontmost",
+  "toggle_voice",
   "focus_input",
   "wait_for_application",
   "open_url",
@@ -523,6 +524,8 @@ function defaultParameters(action: MacroAction): MacroStep["parameters"] {
     case "focus_input":
       return { target: lastTarget ?? presetApps.value[0]?.id ?? "notepad" };
     case "focus_frontmost":
+      return {};
+    case "toggle_voice":
       return {};
     case "system_action":
       return {};
@@ -943,6 +946,8 @@ function stepConfigurationIssue(step: MacroStep): string | null {
       // 选择目标 App 即视为这一步可用；没有聚焦档案时执行只打开/激活该 App。
       return parameters.target?.trim() ? null : t("还没有选择目标 App");
     case "focus_frontmost":
+      return null;
+    case "toggle_voice":
       return null;
     case "open_url":
       return /^https?:\/\/\S+/i.test(parameters.url ?? "")
@@ -1804,6 +1809,15 @@ watch(
                       </div>
                     </template>
                   </div>
+                </div>
+
+                <div
+                  v-else-if="draft.steps[selectedStepIndex].action === 'toggle_voice'"
+                  class="step-card-body"
+                >
+                  <p class="field-hint">
+                    {{ t("未在录音时向遥控器发送开麦命令；正在录音时发送关麦命令。遥控器是否接受，要看诊断日志，不能只看这一步显示成功。") }}
+                  </p>
                 </div>
 
                 <!-- 聚焦输入框（当前前台应用） -->

@@ -119,6 +119,10 @@ pub trait MacroStepper: Send {
     /// 聚焦当前前台应用的输入框（不切换应用）。
     fn focus_frontmost(&mut self) -> StepOutcome;
     fn open_url(&mut self, url: &str) -> StepOutcome;
+    /// 主机发起的开麦/关麦。默认实现表示当前 stepper 不执行该步骤。
+    fn toggle_voice(&mut self) -> StepOutcome {
+        StepOutcome::Failed
+    }
 }
 
 /// 每次执行构造一个新 stepper（不跨执行共享平台句柄内部状态）。
@@ -327,6 +331,7 @@ fn run_step(
             step_timeout_ms,
             ancestry,
         ),
+        MacroAction::ToggleVoice => StepRun::Outcome(stepper.toggle_voice()),
     }
 }
 
@@ -1093,6 +1098,20 @@ impl MacroStepper for WindowsMacroStepper {
             Err(_error) => StepOutcome::Failed,
         }
     }
+
+    fn toggle_voice(&mut self) -> StepOutcome {
+        // 步骤完成只表示请求已进 BLE 队列。遥控器是否回 0x04 由 host_voice
+        // 日志回答，所以终态是「无法确认」，而不是「执行成功」。
+        crate::ble::gatt_note(
+            "map_macro_step_detail action=toggle_voice phase=dispatch note=see_host_voice_log"
+                .to_owned(),
+        );
+        if crate::host_voice::request_toggle("macro") {
+            StepOutcome::Unknown
+        } else {
+            StepOutcome::Failed
+        }
+    }
 }
 
 /// 非 Windows / 仿真环境：不接触真实系统；步骤一律 `Unknown`
@@ -1129,6 +1148,9 @@ impl MacroStepper for UnsupportedStepper {
         StepOutcome::Unknown
     }
     fn open_url(&mut self, _url: &str) -> StepOutcome {
+        StepOutcome::Unknown
+    }
+    fn toggle_voice(&mut self) -> StepOutcome {
         StepOutcome::Unknown
     }
 }
@@ -1178,6 +1200,9 @@ mod tests {
         }
         fn open_url(&mut self, url: &str) -> StepOutcome {
             self.record("open_url", url, 0)
+        }
+        fn toggle_voice(&mut self) -> StepOutcome {
+            self.record("toggle_voice", "", 0)
         }
     }
 
@@ -1350,6 +1375,26 @@ mod tests {
             modifiers: vec![],
             key: "tab".to_owned(),
         }));
+    }
+
+    #[test]
+    fn toggle_voice_step_is_dispatched() {
+        let definition = make_definition(
+            "macro.aaaaaaa",
+            vec![make_step(
+                MacroAction::ToggleVoice,
+                MacroParameters::default(),
+            )],
+        );
+        let (report, calls) = run(
+            &definition,
+            std::slice::from_ref(&definition),
+            vec![],
+            60_000,
+        );
+        assert_eq!(report.result, MacroTerminalResult::Completed);
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].action, "toggle_voice");
     }
 
     #[test]
@@ -1835,6 +1880,9 @@ mod tests {
             StepOutcome::Done
         }
         fn open_url(&mut self, _url: &str) -> StepOutcome {
+            StepOutcome::Done
+        }
+        fn toggle_voice(&mut self) -> StepOutcome {
             StepOutcome::Done
         }
     }

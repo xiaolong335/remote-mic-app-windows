@@ -2823,6 +2823,7 @@ fn button_mapping_log_summary(mappings: &ButtonMappings) -> String {
     let mut page_scroll_count = 0_usize;
     let mut mouse_count = 0_usize;
     let mut macro_count = 0_usize;
+    let mut toggle_voice_count = 0_usize;
     let mut disabled_count = 0_usize;
     let mut unsupported_count = 0_usize;
     for actions in mappings.actions.values() {
@@ -2842,13 +2843,14 @@ fn button_mapping_log_summary(mappings: &ButtonMappings) -> String {
                     mouse_count += 1
                 }
                 ButtonAction::RunMacro { .. } => macro_count += 1,
+                ButtonAction::ToggleVoice => toggle_voice_count += 1,
                 ButtonAction::Disabled => disabled_count += 1,
                 ButtonAction::Unsupported(_) => unsupported_count += 1,
             }
         }
     }
     format!(
-        "enabled={} schema_version={} button_count={} unparsed_button_count={} shortcut_count={shortcut_count} open_app_count={open_app_count} focus_input_count={focus_input_count} common_phrases_count={common_phrases_count} app_switcher_count={app_switcher_count} scroll_count={scroll_count} page_scroll_count={page_scroll_count} mouse_count={mouse_count} macro_count={macro_count} disabled_cell_count={disabled_count} unsupported_count={unsupported_count}",
+        "enabled={} schema_version={} button_count={} unparsed_button_count={} shortcut_count={shortcut_count} open_app_count={open_app_count} focus_input_count={focus_input_count} common_phrases_count={common_phrases_count} app_switcher_count={app_switcher_count} scroll_count={scroll_count} page_scroll_count={page_scroll_count} mouse_count={mouse_count} macro_count={macro_count} toggle_voice_count={toggle_voice_count} disabled_cell_count={disabled_count} unsupported_count={unsupported_count}",
         mappings.enabled,
         mappings.schema_version,
         mappings.actions.len(),
@@ -2931,6 +2933,17 @@ async fn test_button_mapping(
             "翻页测试请在 APP 适配页点击“测试向上翻页/测试向下翻页”；试一下无法确定目标 APP"
                 .to_owned(),
         ),
+        ButtonAction::ToggleVoice => {
+            tauri::async_runtime::spawn_blocking(move || {
+                if sayall_windows::host_voice::request_toggle("ui_test") {
+                    Ok(platform.send_input_snapshot())
+                } else {
+                    Err("开关语音没能送到遥控器：请先连接遥控器，再试一次".to_owned())
+                }
+            })
+            .await
+            .map_err(|error| format!("测试开关语音任务失败：{error}"))?
+        }
     }
 }
 

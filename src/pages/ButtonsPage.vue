@@ -1653,6 +1653,8 @@ function filterForAction(action: ButtonAction | null): ActionFilter {
       return commonPhrasesAvailable.value ? "commonPhrases" : "customActions";
     case "open_app":
       return "applications";
+    case "toggle_voice":
+      return "customActions";
     default:
       return "all";
   }
@@ -3241,6 +3243,24 @@ onUnmounted(() => {
             </button>
           </div>
           <p v-if="lastFocusNotice" class="muted focus-result-message">{{ lastFocusNotice }}</p>
+        </section>
+
+        <section v-if="showInputSection" class="action-section">
+          <h4 class="action-section-title">{{ t("语音") }}</h4>
+          <div class="custom-shortcut-row">
+            <button
+              class="chip"
+              :class="{ selected: selectedAction?.type === 'toggle_voice' }"
+              type="button"
+              :title="t('未在录音时向遥控器发送开麦命令；正在录音时发送关麦命令。')"
+              @click="applyAction({ type: 'toggle_voice' })"
+            >
+              {{ t("开关语音") }}
+            </button>
+            <span class="muted input-section-hint">
+              {{ t("可绑到电源键的长按，也可以接在打开应用后面一起执行。") }}
+            </span>
+          </div>
         </section>
 
         <!-- 组合动作（自定义动作；2026-10-15）：把已有动作绑定到本按键。

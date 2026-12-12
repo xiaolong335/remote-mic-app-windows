@@ -53,6 +53,7 @@
 | 应用图标（设置页可切换） | 应用图标；两个选项写“默认”“几何鸭”（对齐 Mac `about.preferences.app_icon*`）；新装默认选中「几何鸭」（2026-10-04 用户定稿） | `SettingsPage.vue`、`AppSettings.app_icon` |
 | 语音音量（连接页「语音设备」卡） | 增益；读数写“12 dB”；说明“0 dB 保持原始音量；数值越大声音越响，也会放大环境噪声。建议先从 6–12 dB 开始。”（对齐 Mac `audio.gain.*`） | `ConnectionPage.vue`、`AppSettings.gain_db` |
 | 常用语（会员能力：按键动作 + 浮层面板） | 常用语；动作名「打开常用语」；缺私有组件时已保存的绑定显示「打开常用语（当前不可用）」；失败提示按原因分叉（见 §7 2026-10-15 条） | `src/lib/bridge.ts`（`actionSummary`）、`ButtonsPage.vue`、`SettingsPage.vue`；面板内文案在私有组件 |
+| 开关语音（按键页「语音」分组与组合动作步骤，2026-12-12） | 动作名「开关语音」；分组标题「语音」；悬停「未在录音时向遥控器发送开麦命令；正在录音时发送关麦命令。」；说明「可绑到电源键的长按，也可以接在打开应用后面一起执行。」；按键格与组合动作步骤摘要写「未录音时开麦，录音中关麦」。配置类型名是 `toggle_voice`。这一步显示成功只表示请求已发出，遥控器是否开麦要看诊断日志 | `ButtonsPage.vue`、`MacrosPage.vue`、`src/lib/bridge.ts` |
 | 启动行为第二项（设置页「通用」） | 启动时自动打开主面板（对齐 Mac `about.preferences.open_main_window_at_launch`）；悬停提示“关闭后普通启动仅保留托盘入口；更新完成后仍会显示主面板。”；新装与老配置默认开启（2026-10-19 用户定稿「照 Mac 原样」）；通用模块不显示行副标题 | `SettingsPage.vue`、`AppSettings.open_window_at_launch` |
 | 个性化配置（设置页「通用」，2026-12-09） | 行标题「个性化配置」；按钮「导出配置… / 导入配置…」（顺序对齐 Mac）；悬停提示「导入或导出个性化配置。导入会替换当前设置并立即生效。」；导出成功「配置已导出」、失败「导出失败：无法写入文件」；导入成功「配置已导入并应用」、部分导入「已导入，部分内容未通过检查」（下方列出跳过项：音频设备、自定义应用、语音键设置、不支持的动作、自定义按键未启用的来源）；失败「导入失败：不支持此配置版本」「导入失败：配置文件无效」「没能导入配置，请重试。」；文件格式与 Mac 端通用（见 TODO「个性化配置跨平台对齐」）；导入替换当前按键映射并立即生效；原按键页底栏已删除 | `SettingsPage.vue`、`src-tauri/src/lib.rs`、`src-tauri/src/personalized_configuration.rs` |
 | 应用语言（设置页「通用」，2026-10-24） | 应用语言；三档「跟随系统」「简体中文」「English」；通用模块不显示行副标题；持久化 `application_language`（`system` / `zh-Hans` / `en`，对齐 Mac `AppLanguage`）；**全界面**跟随语言即时切换：侧栏、六个页面、向导 ①–⑧、弹窗、错误文案、托盘菜单与窗口标题；英文术语对齐 Mac（Routines / Full-key support / Doubao / WeType / App Language / System Default） | `SettingsPage.vue`、`AppSettings.application_language`、`src/lib/language.ts`、`src/lib/i18n.ts`、`src-tauri/src/lib.rs`（`apply_native_language`） |
@@ -1089,3 +1090,6 @@ ATVV、GATT / BLE / 无线电、内核 / 驱动、进程 / 端口 / 边沿、会
   （RC003 普通键/三键不可用、语音键与 ATVV 不受影响），不做“先恢复原生键”的
   延迟改绑。术语红线照旧：面向用户只说“VB-CABLE、重启电脑、遥控器按键”，
   不出现配置/驱动/内核/ETW 等机制词。
+- 2026-12-12（主机发起开麦试验）：按键页「自定义动作」与组合动作新增「开关语音」。
+  未在录音时向遥控器发送开麦命令，正在录音时发送关麦命令。面向用户不写协议名；
+  遥控器是否接受只在诊断日志里判断。组合动作步骤显示成功只表示请求已发出。

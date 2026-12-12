@@ -18,6 +18,8 @@ import {
   isKnownButtonAction,
   isRecommendedVoiceEndpoint,
   latestMacroDefinitions,
+  macroActionLabel,
+  macroStepSummary,
   OFFICIAL_WEBSITE_URL,
   openAppLabel,
   openButtonProfilesMarket,
@@ -92,6 +94,16 @@ describe("mouse actions", () => {
   it("summarizes the focus-input action", () => {
     // 动作摘要会显示在按键格子上，文案即用户可见串（product-copy 口径）。
     expect(actionSummary({ type: "focus_input" })).toBe("聚焦输入框");
+  });
+
+  it("summarizes the host-initiated voice toggle", () => {
+    expect(actionSummary({ type: "toggle_voice" })).toBe("开关语音");
+    expect(macroStepSummary({
+      stepId: "step.toggle",
+      action: "toggle_voice",
+      parameters: {},
+    })).toBe("未录音时开麦，录音中关麦");
+    expect(macroActionLabel("toggle_voice")).toBe("开关语音");
   });
 
   it("summarizes the app switcher session by its key chord", () => {

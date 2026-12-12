@@ -210,5 +210,7 @@ export default {
   "上一步": "Back",
   "下一步": "Continue",
   "保存修改": "Save Changes",
+  "未在录音时向遥控器发送开麦命令；正在录音时发送关麦命令。遥控器是否接受，要看诊断日志，不能只看这一步显示成功。":
+    "When not recording, ask the remote to open the microphone; while recording, ask it to close the microphone. Whether the remote accepts this is in the diagnostic log; a successful step only means the request was sent.",
 
 } as Record<string, string>;

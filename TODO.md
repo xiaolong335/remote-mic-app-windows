@@ -1,5 +1,10 @@
 # TODO
 
+## 主机发起开麦：非语音键开关语音（2026-12-12，试验分支）
+
+- [ ] 按键动作与组合动作步骤 `toggle_voice`（界面名「开关语音」）：未录音时主机写 ATVV `MIC_OPEN`，录音中写 `MIC_CLOSE`。诊断日志关键字 `host_voice`。
+- [ ] `deferred`：RC001 真机。长按电源键或组合动作触发后，用日志确认固件是否回 `0x04`，还是 `result=timeout note=remote_ignored_or_unsupported`。RC003 另记。未确认前不能宣称非语音键能开麦。
+
 ## 个性化配置跨平台对齐（2026-12-09，实现完成，待真机验收）
 
 - [x] 「设置 → 通用 → 个性化配置」与 Mac 端统一文件格式（`formatVersion: 1`，Mac `PersonalizedConfiguration` 为公共核心）：Windows 导出同时写入 Mac 可导入的核心字段、`buttonMappings`（旧版 Windows 仍可导入）与 `windows` 扩展段（音频端点、外观、图标、登录启动、语音输入工具等平台独有设置）。

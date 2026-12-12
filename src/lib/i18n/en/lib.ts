@@ -128,6 +128,8 @@ export default {
   "系统与媒体动作": "System and Media Action",
   "打开网址": "Open Website",
   "执行已有组合动作": "Run Existing Routine",
+  "开关语音": "Toggle Voice",
+  "未录音时开麦，录音中关麦": "Open the mic when idle, close it while recording",
   "{app} · App 已打开": "{app} · App is open",
   "{app} · App 窗口已出现": "{app} · App window appeared",
   "{app} · 聚焦学习过的输入框": "{app} · Focus Learned Input",

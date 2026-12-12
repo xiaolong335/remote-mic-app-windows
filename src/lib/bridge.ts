@@ -246,7 +246,8 @@ export type ButtonAction =
   | { type: "page_up" }
   | { type: "page_down" }
   | { type: "scroll_to_top" }
-  | { type: "scroll_to_bottom" };
+  | { type: "scroll_to_bottom" }
+  | { type: "toggle_voice" };
 
 // ===== 组合动作（Rust `sayall_core::macros` 的 camelCase 镜像）=====
 
@@ -258,7 +259,8 @@ export type MacroAction =
   | "focus_frontmost"
   | "system_action"
   | "open_url"
-  | "run_macro";
+  | "run_macro"
+  | "toggle_voice";
 
 export type MacroModifier = "control" | "alt" | "shift" | "win";
 
@@ -2936,6 +2938,7 @@ const KNOWN_ACTION_TYPES: Record<ButtonAction["type"], true> = {
   page_down: true,
   scroll_to_top: true,
   scroll_to_bottom: true,
+  toggle_voice: true,
 };
 
 /**
@@ -2967,6 +2970,7 @@ export function actionSummary(action: ButtonAction | undefined): string {
   if (action.type === "page_down") return t("向下翻页");
   if (action.type === "scroll_to_top") return t("滚到顶部");
   if (action.type === "scroll_to_bottom") return t("滚到底部");
+  if (action.type === "toggle_voice") return t("开关语音");
   if (action.type === "mouse_click") return mouseClickLabels[action.kind];
   if (action.type === "mouse_move") return `${mouseMoveLabels[action.direction]} ${action.distance} px`;
   if (action.type === "open_app") {
@@ -3150,6 +3154,9 @@ export const macroActionLabels: Record<MacroAction, string> = {
   get run_macro() {
     return t("执行已有组合动作");
   },
+  get toggle_voice() {
+    return t("开关语音");
+  },
 };
 
 export function macroActionLabel(action: MacroAction): string {
@@ -3204,6 +3211,8 @@ export function macroStepSummary(step: MacroStep): string {
       return parameters.url ?? t("尚未填写网址");
     case "run_macro":
       return parameters.nestedMacroName ?? t("尚未选择组合动作");
+    case "toggle_voice":
+      return t("未录音时开麦，录音中关麦");
   }
 }
 

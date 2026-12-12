@@ -3292,6 +3292,22 @@ fn fire_gesture(
                 );
             }
         }
+        ButtonAction::ToggleVoice => {
+            crate::ble::gatt_note(format!(
+                "map_fire button={button:?} trigger={trigger:?} action=toggle_voice"
+            ));
+            let queued = crate::host_voice::request_toggle("button");
+            crate::ble::gatt_note(format!(
+                "map_host_voice source=button phase=dispatch result={}",
+                if queued { "queued" } else { "failed" }
+            ));
+            if !queued {
+                note_map_error(
+                    state,
+                    "开关语音没能送到遥控器：请先连接遥控器，再试一次".to_owned(),
+                );
+            }
+        }
     }
     false
 }
@@ -3467,6 +3483,20 @@ mod tests {
             source[macro_start..macro_end]
                 .contains("drop_stale_topmost_for_app_switcher(\"macro\")"),
             "组合动作启动应用切换器前也必须撤顶，否则两条入口行为不一致"
+        );
+    }
+
+    /// 「开关语音」必须把请求送进主机开麦路径，不能退化成快捷键注入。
+    #[test]
+    fn toggle_voice_requests_host_initiated_microphone() {
+        let source = include_str!("button_mapping.rs");
+        let start = source
+            .find("ButtonAction::ToggleVoice =>")
+            .expect("fire_gesture 必须保留开关语音分支");
+        let window = &source[start..start + 500];
+        assert!(
+            window.contains("request_toggle(\"button\")"),
+            "开关语音必须请求主机发起的开麦/关麦，而不是注入按键"
         );
     }
 

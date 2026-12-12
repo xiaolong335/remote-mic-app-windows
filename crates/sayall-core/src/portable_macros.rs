@@ -616,6 +616,13 @@ fn to_portable_step(macro_id: &str, step: &MacroStep) -> Result<PortableStep, Po
                 "macOS 共享格式不支持聚焦输入框步骤",
             ))
         }
+        MacroAction::ToggleVoice => {
+            return Err(unsupported(
+                macro_id,
+                &step.step_id,
+                "macOS 共享格式不支持开关语音步骤",
+            ))
+        }
     };
     Ok(PortableStep {
         step_id: step.step_id.clone(),
