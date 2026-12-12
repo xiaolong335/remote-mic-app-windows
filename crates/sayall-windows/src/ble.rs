@@ -16,6 +16,12 @@ use crate::{
     ConnectionPhase, ConnectionSnapshot, PlatformError, RemoteModel, UsageCounters,
     VoiceAudioHealth,
 };
+use sayall_core::host_voice::{
+    encode_host_command, host_open_wait_expired, host_voice_audio_start_note,
+    host_voice_audio_wait_note, host_voice_decision_note, host_voice_gatt_note,
+    host_voice_reject_note, host_voice_toggle, HostVoiceActivity, HostVoiceToggle,
+    HOST_MIC_OPEN_RESPONSE_TIMEOUT_MS,
+};
 use sayall_core::settings::VoiceInputTool;
 use sayall_core::{AtvvCommand, AtvvVoicePipeline, PipelineOutput, VoiceSessionState};
 use std::collections::VecDeque;
@@ -596,6 +602,7 @@ impl BleRuntime {
 
         match worker {
             Ok(worker) => {
+                register_host_voice_sender(sender.clone());
                 let power_notifications = PowerNotifications::register(sender.clone()).ok();
                 Self {
                     sender,
@@ -821,6 +828,38 @@ pub(crate) enum WorkerMessage {
     Shutdown {
         ack: Option<Sender<()>>,
     },
+    /// 按键映射 / 组合动作 / 界面「试一下」请求主机发起的开麦或关麦。
+    ///
+    /// `source` 是稳定词（`button` / `macro` / `ui_test`），不含按键身份以外的
+    /// 设备信息。真正的 GATT 结果写在 `host_voice` 日志里。
+    HostVoiceToggle {
+        source: &'static str,
+    },
+}
+
+/// 最近一次成功启动的 BLE 工作线程。按键映射线程没有 `BleRuntime` 句柄，
+/// 只通过这里把「开关语音」送进同一条工作队列。
+static HOST_VOICE_SENDER: Mutex<Option<Sender<WorkerMessage>>> = Mutex::new(None);
+
+fn register_host_voice_sender(sender: Sender<WorkerMessage>) {
+    *lock(&HOST_VOICE_SENDER) = Some(sender);
+}
+
+/// 把「开关语音」送进 BLE 工作线程。没启动或队列已断时记一行并返回 false。
+pub(crate) fn dispatch_host_voice_toggle(source: &'static str) -> bool {
+    let sender = lock(&HOST_VOICE_SENDER).clone();
+    let Some(sender) = sender else {
+        gatt_note(host_voice_reject_note(source, "worker_not_started"));
+        return false;
+    };
+    if sender
+        .send(WorkerMessage::HostVoiceToggle { source })
+        .is_err()
+    {
+        gatt_note(host_voice_reject_note(source, "worker_unavailable"));
+        return false;
+    }
+    true
 }
 
 /// 以"一次重连尝试"为粒度驱动资源探针（2026-09-16）：进入资源耗尽轮次、
@@ -886,6 +925,9 @@ fn worker_loop(
     // Typeless「点按」会话：只有选中 Typeless 时进入非 Idle 阶段。
     let mut typeless_tap = TypelessTap::new();
     let mut extend_deadline: Option<Instant> = None;
+    // 主机开麦后等待遥控器 `0x04` 的观察窗。只有「开关语音」武装它；
+    // 普通语音键路径不写这行日志。
+    let mut host_open_watch: Option<HostOpenWatch> = None;
     // 回眸：MIC_OPEN 先到就提前取基线；RC003 直接 0x04 时在 StreamStarted 兜底。
     let mut transcript_pending_started = false;
     // 最近一帧 ATVV 音频的到达时刻（2026-10-21）：STOP 丢失时用它判定
@@ -917,12 +959,16 @@ fn worker_loop(
         } else {
             None
         };
+        let host_open_deadline = host_open_watch.as_ref().map(|watch| watch.deadline);
         let deadline = nearest_deadline(
             nearest_deadline(
-                nearest_deadline(capabilities_deadline, reconnect_deadline),
-                nearest_deadline(extend_deadline, voice_stall_deadline),
+                nearest_deadline(
+                    nearest_deadline(capabilities_deadline, reconnect_deadline),
+                    nearest_deadline(extend_deadline, voice_stall_deadline),
+                ),
+                typeless_tap.next_deadline(),
             ),
-            typeless_tap.next_deadline(),
+            host_open_deadline,
         );
         let message = match deadline {
             Some(deadline) => {
@@ -1092,6 +1138,27 @@ fn worker_loop(
                             );
                             extend_deadline = None;
                             last_voice_audio_at = None;
+                        } else if host_open_watch
+                            .as_ref()
+                            .is_some_and(|watch| watch.deadline <= now)
+                        {
+                            let watch = host_open_watch.take().expect("deadline was armed");
+                            let elapsed = now.saturating_duration_since(watch.started).as_millis();
+                            if host_open_wait_expired(
+                                true,
+                                elapsed,
+                                u128::from(HOST_MIC_OPEN_RESPONSE_TIMEOUT_MS),
+                                pipeline.state() == VoiceSessionState::Streaming,
+                            ) {
+                                gatt_note(host_voice_audio_start_note("timeout", elapsed));
+                                // 固件没接开麦时清掉「已写过 MIC_OPEN」标记，否则下一次
+                                // 真正的语音键会被 request_microphone_open 跳过。
+                                if pipeline.state() == VoiceSessionState::Idle {
+                                    if let Some(connected) = session.as_mut() {
+                                        connected.microphone_opened = false;
+                                    }
+                                }
+                            }
                         } else if extend_deadline.is_some_and(|deadline| deadline <= now) {
                             extend_deadline = None;
                             // MIC_EXTEND 续期：仅在流式会话进行中发送；编码失败
@@ -1431,12 +1498,45 @@ fn worker_loop(
                     gatt_note("chord_retry skipped reason=no_chord".to_owned());
                 }
             }
+            WorkerMessage::HostVoiceToggle { source } => {
+                let stop_locally =
+                    apply_host_voice_toggle(source, &mut session, &pipeline, &mut host_open_watch);
+                if stop_locally {
+                    // 关麦之后在本机走与遥控器松开相同的收尾，释放按住说话快捷键。
+                    // 不等遥控器自己的 `0x00`：写失败或固件忽略都不能把修饰键留下。
+                    handle_control(
+                        &mut session,
+                        &mut pipeline,
+                        &state,
+                        &audio,
+                        &send_input,
+                        &voice_hold_hotkey,
+                        &voice_input_tool,
+                        &mut typeless_tap,
+                        &mut held_hotkey,
+                        &mut held_virtual_hid,
+                        virtual_hid.as_deref(),
+                        &usage,
+                        &mut active_voice_samples,
+                        &mut extend_deadline,
+                        &mut last_voice_audio_at,
+                        &mut voice_stream_started_at,
+                        &sender,
+                        &voice_session_epoch,
+                        &transcript_capture,
+                        &mut transcript_pending_started,
+                        &mut voice_level,
+                        &[0x00],
+                    );
+                }
+            }
             WorkerMessage::Control {
                 connection_generation: message_generation,
                 bytes,
             } => {
                 if message_generation == connection_generation {
                     let was_streaming = pipeline.state() == VoiceSessionState::Streaming;
+                    let host_open_was_armed = host_open_watch.is_some();
                     // 会话号要在处理 STOP 之前取：收尾会把它清掉。
                     let level_session = pipeline
                         .session_id()
@@ -1465,6 +1565,20 @@ fn worker_loop(
                         &mut voice_level,
                         &bytes,
                     );
+                    if host_open_was_armed
+                        && bytes.first() == Some(&0x04)
+                        && pipeline.state() == VoiceSessionState::Streaming
+                    {
+                        let elapsed = host_open_watch
+                            .take()
+                            .map(|watch| {
+                                Instant::now()
+                                    .saturating_duration_since(watch.started)
+                                    .as_millis()
+                            })
+                            .unwrap_or(0);
+                        gatt_note(host_voice_audio_start_note("passed", elapsed));
+                    }
                     // 正常收尾（StreamStopped 等）：本轮电平在此落盘。
                     if was_streaming && pipeline.state() != VoiceSessionState::Streaming {
                         voice_level.log_and_reset(&level_session, "stopped");
@@ -1836,6 +1950,105 @@ fn nearest_deadline(left: Option<Instant>, right: Option<Instant>) -> Option<Ins
         (Some(left), Some(right)) => Some(left.min(right)),
         (Some(deadline), None) | (None, Some(deadline)) => Some(deadline),
         (None, None) => None,
+    }
+}
+
+/// 主机 `MIC_OPEN` 写出之后，等待遥控器 `0x04` 的观察窗。
+struct HostOpenWatch {
+    started: Instant,
+    deadline: Instant,
+}
+
+/// 执行一次「开关语音」。返回 true 表示调用方还要在本机结束正在进行的语音流。
+fn apply_host_voice_toggle(
+    source: &'static str,
+    session: &mut Option<BleSession>,
+    pipeline: &AtvvVoicePipeline,
+    host_open_watch: &mut Option<HostOpenWatch>,
+) -> bool {
+    let activity = if pipeline.state() == VoiceSessionState::Streaming {
+        HostVoiceActivity::Streaming
+    } else if pipeline.state() == VoiceSessionState::Draining {
+        HostVoiceActivity::Draining
+    } else if host_open_watch.is_some() {
+        HostVoiceActivity::AwaitingAudio
+    } else {
+        HostVoiceActivity::Idle
+    };
+    let decision = host_voice_toggle(activity);
+    gatt_note(host_voice_decision_note(source, activity, decision));
+    if decision == HostVoiceToggle::Ignore {
+        return false;
+    }
+    if session.is_none() {
+        gatt_note(host_voice_reject_note(source, "not_connected"));
+        return false;
+    }
+    let Some(capabilities) = pipeline.capabilities() else {
+        gatt_note(host_voice_reject_note(source, "capabilities_missing"));
+        return false;
+    };
+    let version = capabilities.version;
+    let codec = capabilities.selected_codec;
+    let session_id = pipeline.session_id().unwrap_or(0);
+    let connected = session
+        .as_mut()
+        .expect("session was checked before encoding");
+    let Some(command) = encode_host_command(decision, version, codec, session_id) else {
+        gatt_note(host_voice_reject_note(source, "encode_failed"));
+        return false;
+    };
+    let command_name = match decision {
+        HostVoiceToggle::OpenMicrophone => "mic_open",
+        HostVoiceToggle::CloseMicrophone => "mic_close",
+        HostVoiceToggle::Ignore => "ignore",
+    };
+    gatt_note(host_voice_gatt_note(
+        command_name,
+        "attempt",
+        &command,
+        None,
+    ));
+    match connected.write(&command) {
+        Ok(()) => {
+            gatt_note(host_voice_gatt_note(command_name, "passed", &command, None));
+            match decision {
+                HostVoiceToggle::OpenMicrophone => {
+                    connected.microphone_opened = true;
+                    let started = Instant::now();
+                    *host_open_watch = Some(HostOpenWatch {
+                        started,
+                        deadline: started
+                            + Duration::from_millis(HOST_MIC_OPEN_RESPONSE_TIMEOUT_MS),
+                    });
+                    gatt_note(host_voice_audio_wait_note(
+                        HOST_MIC_OPEN_RESPONSE_TIMEOUT_MS,
+                    ));
+                    false
+                }
+                HostVoiceToggle::CloseMicrophone => {
+                    connected.microphone_opened = false;
+                    *host_open_watch = None;
+                    activity == HostVoiceActivity::Streaming
+                }
+                HostVoiceToggle::Ignore => false,
+            }
+        }
+        Err(error) => {
+            gatt_note(host_voice_gatt_note(
+                command_name,
+                "failed",
+                &command,
+                Some(ble_error_code(&error)),
+            ));
+            if activity == HostVoiceActivity::Streaming {
+                connected.microphone_opened = false;
+                *host_open_watch = None;
+                true
+            } else {
+                false
+            }
+        }
     }
 }
 

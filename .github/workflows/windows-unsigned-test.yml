@@ -1,0 +1,79 @@
+# 无签名密钥的 Windows 测试包。
+#
+# 给没有维护者更新签名私钥、也没有代码签名证书的 fork 用：
+# 推送到试验分支或手动运行后，从 Actions 制品下载未签名的 NSIS 安装包。
+# 更新签名在缺少 Secret 时由 ensure-updater-signing-key.ps1 生成一次性临时密钥；
+# 安装包本身保持未签名（verify-windows-bundle.ps1 会拒绝已签名文件）。
+name: Windows unsigned test build
+
+on:
+  push:
+    branches:
+      - cursor/host-initiated-voice-toggle-62f8
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+env:
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+
+concurrency:
+  group: windows-unsigned-test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unsigned-installer:
+    name: Build unsigned Windows test installer
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Install frontend dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Ensure updater signing key (temporary key when the secret is absent)
+        shell: pwsh
+        run: ./scripts/ensure-updater-signing-key.ps1
+
+      - name: Stage bundle resources (sayall-mcp; frida-free)
+        run: node scripts/stage-bundle-inputs.cjs
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Stage phone voice service payload
+        run: node scripts/stage-phone-service.cjs
+
+      - name: Build unsigned NSIS installer
+        run: pnpm tauri build --bundles nsis
+
+      - name: Verify frontend assets are embedded in the executable
+        shell: pwsh
+        run: ./scripts/verify-frontend-embedded.ps1
+
+      - name: Verify unsigned installer and write checksums
+        shell: pwsh
+        run: ./scripts/verify-windows-bundle.ps1
+
+      - name: Upload unsigned Windows test installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: sayall-windows-unsigned-test-${{ github.sha }}
+          path: artifacts/windows-preview/
+          if-no-files-found: error
+          retention-days: 14

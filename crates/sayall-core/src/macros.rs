@@ -60,6 +60,10 @@ pub enum MacroAction {
     OpenUrl,
     /// 执行已有组合动作（嵌套，默认 60 秒）。
     RunMacro,
+    /// 主机发起的开麦/关麦切换（Windows 试验步骤；共享格式不导出）。
+    ///
+    /// 无参数。执行只表示请求已送进语音链路；遥控器是否回 `0x04` 看 `host_voice` 日志。
+    ToggleVoice,
 }
 
 impl MacroAction {
@@ -76,6 +80,8 @@ impl MacroAction {
             Self::SystemAction => 2_000,
             Self::OpenUrl => 5_000,
             Self::RunMacro => 60_000,
+            // 这一步只投递请求，不等遥控器回音频。
+            Self::ToggleVoice => 2_000,
         }
     }
 
@@ -97,6 +103,7 @@ impl MacroAction {
             Self::SystemAction => "system_action",
             Self::OpenUrl => "open_url",
             Self::RunMacro => "run_macro",
+            Self::ToggleVoice => "toggle_voice",
         }
     }
 }
@@ -416,6 +423,7 @@ fn allowed_parameters(action: MacroAction) -> &'static [&'static str] {
         MacroAction::SystemAction => &["chord"],
         MacroAction::OpenUrl => &["url"],
         MacroAction::RunMacro => &["nested_macro_id", "nested_macro_name"],
+        MacroAction::ToggleVoice => &[],
     }
 }
 
@@ -465,7 +473,7 @@ fn validate_step(step: &MacroStep) -> Vec<MacroIssue> {
                 }
             }
         },
-        MacroAction::FocusFrontmost => {}
+        MacroAction::FocusFrontmost | MacroAction::ToggleVoice => {}
         MacroAction::OpenUrl => match &p.url {
             None => issues.push(MacroIssue::MissingParameter("url")),
             Some(url) => {
@@ -1349,5 +1357,30 @@ mod tests {
         // 单条与空输入原样返回。
         assert_eq!(latest_definitions(&[newer.clone()]), vec![newer]);
         assert!(latest_definitions(&[]).is_empty());
+    }
+
+    #[test]
+    fn toggle_voice_step_needs_no_parameters() {
+        let def = definition(vec![step(
+            MacroAction::ToggleVoice,
+            MacroParameters::default(),
+        )]);
+        assert!(validate_definition(&def).is_ok());
+        let json = serde_json::to_value(&def.steps[0]).unwrap();
+        assert_eq!(json["action"], "toggle_voice");
+    }
+
+    #[test]
+    fn toggle_voice_rejects_unexpected_parameters() {
+        let def = definition(vec![step(
+            MacroAction::ToggleVoice,
+            MacroParameters {
+                target: Some("notepad".to_owned()),
+                ..MacroParameters::default()
+            },
+        )]);
+        assert!(validate_definition(&def)
+            .unwrap_err()
+            .contains(&MacroIssue::UnexpectedParameter("target")));
     }
 }

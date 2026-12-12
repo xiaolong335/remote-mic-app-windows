@@ -434,6 +434,7 @@ impl MacConverter {
             | ButtonAction::OpenCommonPhrases
             | ButtonAction::ScrollToTop
             | ButtonAction::ScrollToBottom
+            | ButtonAction::ToggleVoice
             | ButtonAction::Unsupported(_) => None,
         };
         if converted.is_none() {

@@ -83,6 +83,9 @@ pub mod voice_recording;
 // 硬件信号脚本（仿真回放用；见模块注释）：解析模拟器导出的信号脚本。
 // 无副作用、不进入基础路径，仅仿真平台消费。
 pub mod hardware_script;
+/// 主机发起的 ATVV 开麦/关麦请求。决定与日志格式在 `sayall-core`；
+/// 真正的 GATT 写入只在 Windows BLE 工作线程里发生。
+pub mod host_voice;
 pub mod registered_apps;
 #[cfg(windows)]
 pub(crate) use ble::bluetooth_address_from_device_id;

@@ -2,6 +2,7 @@ pub mod adpcm;
 pub mod agent_access;
 pub mod atvv;
 pub mod frame;
+pub mod host_voice;
 pub mod macros;
 pub mod mcp_config;
 pub mod pcm;
@@ -24,6 +25,12 @@ pub use agent_access::{
 };
 pub use atvv::{AtvvCapabilities, AtvvCommand, AtvvControlEvent, AtvvError, AtvvUuids};
 pub use frame::FrameAccumulator;
+pub use host_voice::{
+    encode_host_command, host_open_wait_expired, host_voice_audio_start_note,
+    host_voice_audio_wait_note, host_voice_decision_note, host_voice_gatt_note,
+    host_voice_reject_note, host_voice_toggle, HostVoiceActivity, HostVoiceToggle,
+    HOST_MIC_OPEN_RESPONSE_TIMEOUT_MS,
+};
 pub use macros::{
     effective_step_timeout, find_cycle, is_valid_macro_id, latest_definition, latest_definitions,
     merge_library, validate_definition, validate_http_url, validate_library, ApplicationWaitState,

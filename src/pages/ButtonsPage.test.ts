@@ -716,6 +716,29 @@ describe("buttons mapping page", () => {
     wrapper.unmount();
   });
 
+  it("自定义动作里可以选择「开关语音」，并保存为 toggle_voice", async () => {
+    const wrapper = await mountPage();
+    await flushPromises();
+    const powerCard = wrapper
+      .findAll(".mapping-card")
+      .find((item) => item.find(".mapping-card-title strong").text() === "电源键")!;
+    await powerCard.findAll(".mapping-cell")[2]!.trigger("click");
+    await showAllActions(wrapper);
+    await flushPromises();
+
+    const section = wrapper
+      .findAll(".mapping-editor .action-section")
+      .find((item) => item.find(".action-section-title").text() === "语音")!;
+    const chip = section.findAll("button").find((button) => button.text() === "开关语音");
+    expect(chip, "「开关语音」必须出现在自定义动作里").toBeDefined();
+    await chip!.trigger("click");
+    await flushPromises();
+    expect(vi.mocked(saveButtonMappings).mock.lastCall![0].actions.power!.long).toEqual({
+      type: "toggle_voice",
+    });
+    wrapper.unmount();
+  });
+
   it("常用语组件不可用时隐藏动作入口，已保存的绑定不被静默替换", async () => {
     vi.mocked(getButtonMappings).mockResolvedValueOnce({
       enabled: true,
